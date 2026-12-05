@@ -31,7 +31,7 @@ $APP_AUTHOR  = 's1deline'
 # Ссылки для окна «О программе». Пустая строка — кнопка не показывается.
 $LINKS = @{
     GitHub = 'https://github.com/s1deline70/carplay-activator-camry70'
-    Drive2 = ''
+    Drive2 = 'https://www.drive2.ru/l/749673966926302522/'
 }
 
 # ------------------------------------------------------------- резкость окна
