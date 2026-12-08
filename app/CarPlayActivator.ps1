@@ -1,5 +1,5 @@
 ﻿# =============================================================================
-#  CARPLAY ACTIVATOR FOR CAMRY 70 (без JBL)   v1.0
+#  CARPLAY ACTIVATOR FOR CAMRY 70 (без JBL)   v1.1
 #  Активация CarPlay / Android Auto  (+ Loudness, заставка GR)
 #  Toyota Camry XV70 · Denso Ten 7" без JBL · 86140-33310 / 86140-33311
 #  Автор: s1deline · лицензия MIT
@@ -23,7 +23,7 @@ if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSyste
 }
 
 $ErrorActionPreference = 'Stop'
-$KIT_VERSION = '1.0'
+$KIT_VERSION = '1.1'
 $APP_NAME    = 'CarPlay Activator'
 $APP_FULL    = 'CarPlay Activator for Camry 70 (без JBL)'
 $APP_SUB     = 'for Camry 70  ·  без JBL'
@@ -1461,6 +1461,20 @@ $Features = @(
        Desc  = 'Вместо обычной заставки при включении — ролик GAZOO Racing. Клип уже лежит в прошивке ГУ. Если на твоём блоке заставка не сменится — верни дамп из папки dumps.' }
 )
 
+# Соседние настройки проекции. Программа ГУ знает их по имени, но в блоке
+# конкретной магнитолы их может не быть — тогда ГУ берёт встроенное значение.
+# Не трогаем, только показываем и пишем в отчёт: если на чужом блоке активация
+# не сработала, по этим значениям видно, почему.
+$RelatedNames = @(
+    'VCLINF_TEN_ORIGINAL_PHASE',
+    'VCLINF_TEN_FUNC_CP_DEFAULT',
+    'VCLINF_TEN_FUNC_AA_DEFAULT',
+    'VCLINF_TEN_FUNC_AA_FIX',
+    'VCLINF_TEN_PRODUCT_ID',
+    'VCLINF_SET_FUNC_DES',
+    'VCLINF_SET_FUNCLIST_NA'
+)
+
 function Get-CStr([byte[]]$b, [int]$off, [int]$max = 32) {
     $e = $off
     while ($e -lt ($off + $max) -and $b[$e] -ne 0) { $e++ }
@@ -2561,7 +2575,32 @@ function Resolve-Unit([byte[]]$d) {
             return @{ Ok = $false }
         }
     }
-    return @{ Ok = $true; Car = $car; Params = $params; Fact = $fact }
+    $related = New-Object System.Collections.ArrayList
+    foreach ($nm in $RelatedNames) {
+        $h = Find-Param $blocks $nm 'car'
+        [void]$related.Add(@{ Name = $nm; Hits = $h })
+    }
+    return @{ Ok = $true; Car = $car; Params = $params; Fact = $fact; Related = $related }
+}
+
+# Соседние настройки проекции: только показ, без оценки «хорошо/плохо».
+function Show-RelatedState($related) {
+    Nl
+    Tw '// СОСЕДНИЕ НАСТРОЙКИ ПРОЕКЦИИ' $R_HD
+    $present = 0
+    foreach ($r in $related) {
+        if ($r.Hits.Count -eq 0) {
+            Flow (Pad ('  ' + $r.Name) 'нет в этом ГУ') $R_DIM
+        } else {
+            $present++
+            Flow (Pad ('  ' + $r.Name) (($r.Hits | ForEach-Object { [string]$_.Val }) -join ' / ')) $R_TXT
+        }
+    }
+    if ($present -eq 0) {
+        SayD '           ни одной нет: ГУ берёт встроенные значения, проекцию решает VCLINF_TEN_PHASE'
+    } else {
+        SayD '           эти настройки не меняются; если проекция не заработает — приложи этот журнал'
+    }
 }
 
 # Заполняет состояние по текущим значениям; возвращает $true, если CarPlay уже включён.
@@ -2598,7 +2637,7 @@ function Show-FeatureState($params) {
 
 # ------------------------------------------------------------------- отчёт
 # Бумага для клиента: что за блок, что изменено, куда легла резервная копия.
-function Write-Report($fact, $spec, $edits, $backup, $secs, $changed, $uid) {
+function Write-Report($fact, $spec, $edits, $backup, $secs, $changed, $uid, $related) {
     $L = New-Object System.Collections.ArrayList
     $add = { param($s) [void]$L.Add($s) }
     & $add ('=' * 70)
@@ -2624,6 +2663,14 @@ function Write-Report($fact, $spec, $edits, $backup, $secs, $changed, $uid) {
     & $add 'Сверка ................ пройдена побайтово'
     & $add ('Резервная копия ....... ' + (Split-Path -Leaf $backup))
     & $add ''
+    if ($related) {
+        & $add 'СОСЕДНИЕ НАСТРОЙКИ ПРОЕКЦИИ (не менялись, для разбора на другом блоке)'
+        foreach ($r in $related) {
+            $v = if ($r.Hits.Count -eq 0) { 'нет в этом ГУ' } else { ($r.Hits | ForEach-Object { [string]$_.Val }) -join ' / ' }
+            & $add ('  ' + $r.Name.PadRight(28) + ' ' + $v)
+        }
+        & $add ''
+    }
     & $add 'Идентичность блока не изменялась: парт-номер, серийный номер, ключи HDCP,'
     & $add 'сопряжения Bluetooth, загрузчик и прошивка на eMMC остались заводскими.'
     & $add 'MirrorLink отключается заводской логикой: он и проекция — одна ветка.'
@@ -3077,6 +3124,7 @@ $btnCheck.Add_Click({
         $u = Resolve-Unit $d
         if (-not $u.Ok) { return }
         $cpOn = Show-FeatureState $u.Params
+        Show-RelatedState $u.Related
         if (-not $cpOn) { Save-Factory $d }
         Nl
         if ($cpOn) {
@@ -3155,6 +3203,7 @@ $btnGo.Add_Click({
         $u = Resolve-Unit $cur
         if (-not $u.Ok) { Nl; SayBad 'ОСТАНОВЛЕНО, ничего не записано.'; return }
         $cpOn = Show-FeatureState $u.Params
+        Show-RelatedState $u.Related
         if (-not $cpOn) { Save-Factory $cur }
 
         # Список правок: CarPlay всегда, дополнительное — по переключателю.
@@ -3253,7 +3302,7 @@ $btnGo.Add_Click({
         $script:stage = 'done'
 
         $rep = $null
-        try { $rep = Write-Report $u.Fact $u.Car[0].Spec $edits $backup $secs $changed $uid } catch { }
+        try { $rep = Write-Report $u.Fact $u.Car[0].Spec $edits $backup $secs $changed $uid $u.Related } catch { }
         if ($rep) { $script:lastReport = $rep }
 
         Show-Stage '// ГОТОВО' 'CarPlay и Android Auto включены'
