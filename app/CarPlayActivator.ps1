@@ -1,6 +1,6 @@
 ﻿# =============================================================================
-#  CARPLAY ACTIVATOR FOR CAMRY 70 (без JBL)   v1.1
-#  Активация CarPlay / Android Auto  (+ Loudness, заставка GR)
+#  CARPLAY ACTIVATOR FOR CAMRY 70 (без JBL)   v1.2
+#  Активация CarPlay / Android Auto
 #  Toyota Camry XV70 · Denso Ten 7" без JBL · 86140-33310 / 86140-33311
 #  Автор: s1deline · лицензия MIT
 #  Нужна прошивка ГУ не ниже 1257 (по микросхеме её не проверить).
@@ -23,7 +23,7 @@ if (-not [Environment]::Is64BitProcess -and [Environment]::Is64BitOperatingSyste
 }
 
 $ErrorActionPreference = 'Stop'
-$KIT_VERSION = '1.1'
+$KIT_VERSION = '1.2'
 $APP_NAME    = 'CarPlay Activator'
 $APP_FULL    = 'CarPlay Activator for Camry 70 (без JBL)'
 $APP_SUB     = 'for Camry 70  ·  без JBL'
@@ -1449,16 +1449,28 @@ $DEST_EU  = 2       # европейский регион
 # зеркало B, +0x40000) — обе ищем ПО ИМЕНИ и пишем обе.
 #   Kind 'car' — блок заводских параметров автомобиля (спека вида 002.EU.T1.02)
 #   Kind 'dsp' — блок настроек звукового процессора  (спека SPF_COMMON)
-# Always=$true — пишется всегда; остальное — по переключателю.
+# Always=$true — пишется всегда; остальное — по переключателю (карточка
+# переключателей появляется сама, как только в списке есть такая строка).
+# В v1.2 убраны «Полный звук» и «Заставка GR»: на железе не подтверждены,
+# а GR, как показал разбор прошивки, писала не ту настройку (см. $Repairs).
 $Features = @(
     @{ Key = 'cp';   Name = 'VCLINF_TEN_PHASE';     Target = 100; Kind = 'car'; Always = $true
        Title = 'CarPlay / Android Auto' }
-    @{ Key = 'loud'; Name = 'AUDIODSP_HLD_LOUDFNC'; Target = 1;   Kind = 'dsp'; Always = $false; Beta = $true
-       Title = 'Полный звук на малой громкости'
-       Desc  = 'Когда музыка играет тихо, первым пропадает бас. Эта настройка (Loudness) его возвращает. Запишется вместе с активацией.' }
-    @{ Key = 'gr';   Name = 'VCLINF_OPN_DESIGN';    Target = 3;   Kind = 'car'; Always = $false; Beta = $true
-       Title = 'Заставка GR (GAZOO Racing)'
-       Desc  = 'Вместо обычной заставки при включении — ролик GAZOO Racing. Клип уже лежит в прошивке ГУ. Если на твоём блоке заставка не сменится — верни дамп из папки dumps.' }
+)
+
+# Исправление следов старых версий. Опция «Заставка GR» из v1.0–1.1 писала
+# VCLINF_OPN_DESIGN = 3. Разбор прошивки показал: заставку эта настройка не
+# меняет (ролик выбирает служба vpolicy_mng по VCLINF_TEN_OP_ANIME), а служба
+# связи ГУ (liblpxy_svc_task) понимает её как код марки и принимает только
+# 1, 2 или 6 — на 3 она запускается с ошибкой. Встретив 3, возвращаем
+# заводское значение: из заводской копии этого блока, а если её нет — 2
+# (так на всех известных 86140-33310/33311).
+$Repairs = @(
+    @{ Key = 'grfix'; Name = 'VCLINF_OPN_DESIGN'; Kind = 'car'; Bad = @(3); Good = @(1, 2, 6); Default = 2
+       Title = 'Код марки: убран след «Заставки GR» из v1.0–1.1'
+       Trace = 'СЛЕД «ЗАСТАВКИ GR»'
+       Why   = @('Это записала «Заставка GR» из версии 1.0 или 1.1. Заставку она не меняла,',
+                 'а службе связи ГУ мешает: там ждут код марки 1, 2 или 6.') }
 )
 
 # Соседние настройки проекции. Программа ГУ знает их по имени, но в блоке
@@ -1701,10 +1713,11 @@ $MAIN_H   = 50                        # главная кнопка
 $OPT_Y    = $BTN_TOP + $STEP_H + 8 + $MAIN_H + 14   # дополнительно
 # Высота карточки считается по числу переключателей: добавится новая опция —
 # карточка и всё, что ниже, разъедутся сами.
+# Нет переключателей — нет и карточки: ссылки встают сразу под кнопку.
 $OPT_ROW_H = 74
-$OPT_CNT   = [Math]::Max(1, @($Features | Where-Object { -not $_.Always }).Count)
-$OPT_H     = $OPT_CNT * ($OPT_ROW_H + 2) + 4
-$TOOLS_Y  = $OPT_Y + $OPT_H + 12      # тихие ссылки
+$OPT_CNT   = @($Features | Where-Object { -not $_.Always }).Count
+$OPT_H     = if ($OPT_CNT -gt 0) { $OPT_CNT * ($OPT_ROW_H + 2) + 4 + 12 } else { 0 }
+$TOOLS_Y  = $OPT_Y + $OPT_H           # тихие ссылки
 $BAR_Y    = $TOOLS_Y + 34             # полоса прогресса
 $LOG_TOP  = $BAR_Y + 20               # консоль
 $BASE_H   = $LOG_TOP + 302
@@ -1863,9 +1876,9 @@ $steps.Add_StepClicked({
 })
 
 # ------------------------------------------------- дополнительно
-$optCard = New-Card $MARGIN $OPT_Y $CW $OPT_H
 $Checks  = @{}
 $optIdx  = 0
+if ($OPT_CNT -gt 0) { $optCard = New-Card $MARGIN $OPT_Y $CW ($OPT_H - 12) }
 foreach ($f in $Features) {
     if ($f.Always) { continue }
     $row             = New-Object KitUi.OptionRow
@@ -2118,6 +2131,7 @@ $script:stage    = 'start'    # start | ready | done | reject
 $script:lastConn = ''
 $script:drvDir   = $null      # пусто = системная папка; на стенде подменяется
 $script:featOn   = @{}        # Key -> $true, если по последнему чтению функция уже включена
+$script:fixNeed  = @()        # исправления, найденные последним чтением (см. $Repairs)
 $script:autoOn   = $true      # автопроверка при появлении чипа
 $script:autoDone = $false
 $script:autoWant = $false
@@ -2126,8 +2140,15 @@ $script:lastReport = $null
 function Get-Selected {
     , @($Features | Where-Object { -not $_.Always -and $Checks[$_.Key].Box.Checked })
 }
-function Get-Pending {
+function Get-PendingFeatures {
     , @((Get-Selected) | Where-Object { -not $script:featOn[$_.Key] })
+}
+# Всё, что кнопка «дописать» запишет на уже активированный блок.
+function Get-Pending {
+    # Сначала в переменную: Get-PendingFeatures отдаёт массив целиком, и
+    # @(вызов) обернул бы даже пустой массив в список из одного элемента.
+    $feat = Get-PendingFeatures
+    , @(@($feat) + @($script:fixNeed))
 }
 
 # Драйвер считается установленным, если его файл лежит в системной папке:
@@ -2147,7 +2168,8 @@ function Get-Hint {
     }
     switch ($script:stage) {
         'ready'  { return 'ГУ подходит. Нажми кнопку — CarPlay и Android Auto включатся примерно за 3 минуты.' }
-        'done'   { if ((Get-Pending).Count -gt 0) { return 'CarPlay и Android Auto уже есть. Выбранное допишется той же кнопкой.' }
+        'done'   { if ((Get-PendingFeatures).Count -gt 0) { return 'CarPlay и Android Auto уже есть. Выбранное допишется той же кнопкой.' }
+                   if ($script:fixNeed.Count -gt 0) { return 'CarPlay и Android Auto уже есть. Найден след старой «Заставки GR» — кнопка вернёт заводское значение.' }
                    return 'Сними прищепку, собери ГУ, заведи машину и подключи iPhone или Android кабелем.' }
         'reject' { return 'Это ГУ не подходит под правку. Ничего не записано.' }
         default  { if ($FAKE) { return 'Демонстрация на файле-образце: жми кнопку — всё пройдёт как на живой машине, но микросхема не тронется.' }
@@ -2185,7 +2207,9 @@ function Update-Steps {
         $btnMain.Text = switch ($cur) {
             0 { 'Поставить драйвер CH341A' }
             1 { 'Проверить головное устройство' }
-            2 { if ($done -and $pending -gt 0) { 'Дописать выбранное' } else { 'Включить CarPlay и Android Auto' } }
+            2 { if ($done -and (Get-PendingFeatures).Count -gt 0) { 'Дописать выбранное' }
+                elseif ($done -and $pending -gt 0) { 'Исправить след старой версии' }
+                else { 'Включить CarPlay и Android Auto' } }
         }
         $btnMain.Enabled = $script:mainCmd.Enabled
     }
@@ -2214,6 +2238,7 @@ function Update-Links([bool]$allowStatus = $true) {
     if ($wasProg -and -not $script:progOk) {
         $script:stage    = 'start'
         $script:featOn   = @{}
+        $script:fixNeed  = @()
         $script:autoDone = $false
         Reset-ChipRows
     }
@@ -2580,7 +2605,50 @@ function Resolve-Unit([byte[]]$d) {
         $h = Find-Param $blocks $nm 'car'
         [void]$related.Add(@{ Name = $nm; Hits = $h })
     }
-    return @{ Ok = $true; Car = $car; Params = $params; Fact = $fact; Related = $related }
+    return @{ Ok = $true; Car = $car; Params = $params; Fact = $fact; Related = $related
+              Blocks = $blocks; Repairs = (Find-Repairs $blocks $d) }
+}
+
+# Следы старых версий. Правка в том же виде, что и у функций:
+# @{ F = @{ Key; Name; Target; Title }; Hits; From }.
+# Куда возвращать — берём из заводской копии этого блока (zavod_*.bin, её
+# снимает сама программа до первой активации), иначе значение по умолчанию.
+function Find-Repairs($blocks, [byte[]]$d) {
+    $out = New-Object System.Collections.ArrayList
+    foreach ($r in $Repairs) {
+        $h = Find-Param $blocks $r.Name $r.Kind
+        if (-not (Test-Mirror $h)) { continue }
+        if (@($h | Where-Object { $r.Bad -contains [int]$_.Val }).Count -eq 0) { continue }
+        $to = $r.Default; $from = 'значение по умолчанию'
+        $zf = Join-Path $DumpsDir ('zavod_' + (Get-UnitTag $d) + '.bin')
+        if (Test-Path -LiteralPath $zf) {
+            try {
+                $zh = Find-Param (Find-Blocks ([IO.File]::ReadAllBytes($zf))) $r.Name $r.Kind
+                if ((Test-Mirror $zh) -and $zh[0].Val -eq $zh[1].Val -and $r.Good -contains [int]$zh[0].Val) {
+                    $to = [int]$zh[0].Val; $from = 'из заводской копии ' + (Split-Path -Leaf $zf)
+                }
+            } catch { }
+        }
+        [void]$out.Add(@{ F = @{ Key = $r.Key; Name = $r.Name; Target = $to; Title = $r.Title }; Hits = $h; From = $from })
+    }
+    , $out.ToArray()
+}
+
+# Показ следов в журнале; запоминает найденное для кнопки «исправить».
+function Show-RepairState($u) {
+    Nl
+    Tw '// СЛЕДЫ СТАРЫХ ВЕРСИЙ' $R_HD
+    foreach ($r in $Repairs) {
+        $h = Find-Param $u.Blocks $r.Name $r.Kind
+        if ($h.Count -eq 0) { Flow (Pad ('  ' + $r.Name) 'нет в этом ГУ') $R_DIM; continue }
+        $vals = ($h | ForEach-Object { [string]$_.Val }) -join ' / '
+        $fix  = @($u.Repairs | Where-Object { $_.F.Key -eq $r.Key })
+        if ($fix.Count -eq 0) { Flow (Pad ('  ' + $r.Name) ($vals + '   в порядке')) $R_OK; continue }
+        Flow (Pad ('  ' + $r.Name) ($vals + '   ' + $r.Trace)) $R_BAD
+        foreach ($s in $r.Why) { SayAm ('  ' + $s) }
+        SayD ('           вернётся ' + $fix[0].F.Target + ', ' + $fix[0].From)
+    }
+    $script:fixNeed = @($u.Repairs)
 }
 
 # Соседние настройки проекции: только показ, без оценки «хорошо/плохо».
@@ -3125,11 +3193,16 @@ $btnCheck.Add_Click({
         if (-not $u.Ok) { return }
         $cpOn = Show-FeatureState $u.Params
         Show-RelatedState $u.Related
+        Show-RepairState $u
         if (-not $cpOn) { Save-Factory $d }
         Nl
-        if ($cpOn) {
+        if ($cpOn -and $script:fixNeed.Count -gt 0) {
             SayOk 'CarPlay и Android Auto уже активированы.'
-            SayD  'Дополнительное дописывается так: включи переключатель и нажми кнопку.'
+            SayAm 'Найден след старой версии. Нажми кнопку — вернётся заводское значение.'
+            $script:stage = 'done'; Set-State 'Включено, но есть что исправить' $COL_OK
+            Show-Stage '// ПРОВЕРКА ЗАВЕРШЕНА' 'Найден след старой версии'
+        } elseif ($cpOn) {
+            SayOk 'CarPlay и Android Auto уже активированы.'
             $script:stage = 'done'; Set-State 'CarPlay и Android Auto уже включены' $COL_OK
             Show-Stage '// ПРОВЕРКА ЗАВЕРШЕНА' 'CarPlay и Android Auto уже включены'
         } else {
@@ -3204,10 +3277,11 @@ $btnGo.Add_Click({
         if (-not $u.Ok) { Nl; SayBad 'ОСТАНОВЛЕНО, ничего не записано.'; return }
         $cpOn = Show-FeatureState $u.Params
         Show-RelatedState $u.Related
+        Show-RepairState $u
         if (-not $cpOn) { Save-Factory $cur }
 
-        # Список правок: CarPlay всегда, дополнительное — по переключателю.
-        # Уже включённое пропускаем.
+        # Список правок: CarPlay всегда, дополнительное — по переключателю,
+        # плюс исправления следов старых версий. Уже включённое пропускаем.
         Nl
         Tw '// ПЛАН ЗАПИСИ' $R_HD
         $edits = New-Object System.Collections.ArrayList
@@ -3224,6 +3298,10 @@ $btnGo.Add_Click({
                 Set-State 'Проверка не прошла' $COL_BAD; return
             }
             [void]$edits.Add(@{ F = $f; Hits = $h })
+        }
+        foreach ($r in $u.Repairs) {
+            Flow (Pad ('  ' + $r.F.Name) ('исправление, ' + $r.From)) $R_TXT
+            [void]$edits.Add($r)
         }
         if ($edits.Count -eq 0) {
             Nl; SayOk 'Всё выбранное уже включено. Писать нечего.'
@@ -3299,6 +3377,7 @@ $btnGo.Add_Click({
             $script:featOn[$e.F.Key] = $true
             if ($e.F.Key -eq 'cp') { Set-Ind 'cp' 'ВКЛЮЧЁН' $COL_OK } else { Set-Ind $e.F.Key 'ВКЛЮЧЕНО' $COL_OK }
         }
+        $script:fixNeed = @()
         $script:stage = 'done'
 
         $rep = $null
@@ -3312,11 +3391,8 @@ $btnGo.Add_Click({
         Say 'Заведи двигатель и подключи телефон оригинальным кабелем:'
         Say 'iPhone — появится CarPlay, Android — Android Auto.'
         Say 'Экран телефона при первом подключении должен быть разблокирован.'
-        if ($edits | Where-Object { $_.F.Key -eq 'loud' }) {
-            Say 'Loudness ищи в настройках звука; он слышен на малой громкости.'
-        }
-        if ($edits | Where-Object { $_.F.Key -eq 'gr' }) {
-            Say 'Заставка GR появится при следующем включении — ролик идёт до запуска меню.'
+        foreach ($e in @($edits | Where-Object { $_.From })) {
+            Say ('Исправлено: ' + $e.F.Name + ' = ' + $e.F.Target + ' (' + $e.From + ').')
         }
         if ($rep) { Nl; SayD ('Отчёт для клиента: dumps\' + (Split-Path -Leaf $rep)) }
         Set-State 'Готово — CarPlay и Android Auto включены' $COL_GOOD
@@ -3837,7 +3913,7 @@ function Start-SelfCheck {
     } else {
         SayOk 'Всё готово. Порядок работы:'
         Say '  шаг 2 — прочитает микросхему и покажет, что за ГУ и что уже включено'
-        Say '  шаг 3 — включит CarPlay / Android Auto и дополнительное, если переключатель включён'
+        Say '  шаг 3 — включит CarPlay / Android Auto'
         Nl
         SayD 'Резервная копия снимается всегда, до любой записи.'
     }
@@ -3881,7 +3957,7 @@ $form.Add_Load({
     $form.MaximumSize = New-Object Drawing.Size(($form.Width), $work.Height)
 })
 
-# Для стенда: CPA_AUTORUN=check|go|go+loud|restore|rescuedlg|about — нажать кнопки самому,
+# Для стенда: CPA_AUTORUN=check|go|restore|rescuedlg|about — нажать кнопки самому,
 # CPA_SNAP=путь.png — снять окно в файл (и журнал в путь.log.txt) и закрыться.
 # restore берёт файл из CPA_RESTORE; ответ на подтверждения — CPA_CONFIRM=1.
 if ($env:CPA_SNAP) {
@@ -3890,8 +3966,6 @@ if ($env:CPA_SNAP) {
             $script:autoOn = $false; $script:autoWant = $false
             [Windows.Forms.Application]::DoEvents()
             $auto = [string]$env:CPA_AUTORUN
-            if ($auto -match 'loud')  { $Checks['loud'].Box.Checked = $true }
-            if ($auto -match '\bgr\b') { $Checks['gr'].Box.Checked = $true }
             if ($auto -match 'check') { $btnCheck.PerformClick() }
             if ($auto -match 'go')    { $btnGo.PerformClick() }
             foreach ($r in $Rescue) { if ($auto -match ('rescue:' + $r.Key)) { Invoke-Rescue $r } }

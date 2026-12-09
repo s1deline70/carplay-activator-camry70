@@ -73,7 +73,7 @@ function Shot([string]$name, [string]$auto, [hashtable]$extra) {
 }
 Shot 'main'    ''
 Shot 'check'   'check'
-Shot 'final'   'go+loud' @{ CPA_SNAPPHASE = 11; CPA_SNAPN = 14 }                    # финальный баннер
+Shot 'final'   'go' @{ CPA_SNAPPHASE = 11; CPA_SNAPN = 14 }                    # финальный баннер
 # В README идут только эти три; промежуточные кадры не нужны.
 foreach ($n in 'main.png', 'check.png', 'final_ph11.png') { Copy-Item (Join-Path $tmp $n) (Join-Path $Shots $n) -Force }
 Clear-Env
