@@ -15,9 +15,7 @@ function Run-App {
     if ($LASTEXITCODE -ne 0) { throw "программа завершилась с кодом $LASTEXITCODE" }
 }
 function Clear-Env {
-    foreach ($n in 'CPA_FAKE', 'CPA_SNAP', 'CPA_AUTORUN', 'CPA_SNAPAT', 'CPA_SNAPPHASE', 'CPA_SNAPN', 'CPA_EXPORT_ASSETS', 'CPA_DUMPS', 'CPA_RESTORE', 'CPA_CONFIRM') {
-        Remove-Item ("Env:" + $n) -ErrorAction SilentlyContinue
-    }
+    Get-ChildItem Env: | Where-Object { $_.Name -like 'CPA_*' } | ForEach-Object { Remove-Item ('Env:' + $_.Name) }
 }
 
 # 1. Логотип, иконка, баннер
@@ -61,23 +59,29 @@ $tmp    = Join-Path $Root 'demo\_shots'
 [IO.File]::WriteAllBytes($clean, [CleanSample]::Make([IO.File]::ReadAllBytes($sample)))
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-function Shot([string]$name, [string]$auto, [hashtable]$extra) {
+# $auto — что нажать, shot:имя снимает окно в этот момент. CPA_PUBLIC=1 ставит
+# обычную шапку вместо «показ на файле». Снимаем в полтора раза крупнее.
+function Shot([string]$auto, [hashtable]$extra) {
     Clear-Env
     Copy-Item $clean $work -Force
     $env:CPA_FAKE    = $work
-    $env:CPA_SNAP    = Join-Path $tmp ($name + '.png')
+    $env:CPA_DUMPS   = Join-Path $tmp 'dumps'
+    $env:CPA_SNAP    = Join-Path $tmp 'okno.png'
+    $env:CPA_PUBLIC  = '1'
+    $env:CPA_SCALE   = '1.5'
     $env:CPA_AUTORUN = $auto
     if ($extra) { foreach ($k in $extra.Keys) { Set-Item ("Env:" + $k) ([string]$extra[$k]) } }
-    Write-Host ("  снимок " + $name + ' ...')
     Run-App
 }
-Shot 'main'    ''
-Shot 'check'   'check'
-Shot 'final'   'go' @{ CPA_SNAPPHASE = 11; CPA_SNAPN = 14 }                    # финальный баннер
-# В README идут только эти три; промежуточные кадры не нужны.
-foreach ($n in 'main.png', 'check.png', 'final_ph11.png') { Copy-Item (Join-Path $tmp $n) (Join-Path $Shots $n) -Force }
+Write-Host '  снимки окна ...'
+# программатор уже в ноутбуке, прищепку ещё не надели
+Shot 'poll:3500 shot:podklyuchenie' @{ CPA_CLIP = 60000 }
+Shot 'check wait:2500 shot:podhodit go wait:3500 shot:gotovo'
+Get-ChildItem $Shots -Filter *.png | Remove-Item
+foreach ($n in 'podklyuchenie', 'podhodit', 'gotovo') { Copy-Item (Join-Path $tmp ('okno_' + $n + '.png')) (Join-Path $Shots ($n + '.png')) -Force }
 Clear-Env
 Remove-Item $work, $clean -ErrorAction SilentlyContinue
+Get-ChildItem $tmp -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { $_.IsReadOnly = $false }
 Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host ''

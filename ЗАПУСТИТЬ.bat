@@ -15,11 +15,8 @@ rem Polnyy put: PATH u polzovatelya mozhet byt isporchen.
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 if not exist "%PS%" set "PS=powershell.exe"
 
-rem Stendovye peremennye ne dolzhny popast v rabochiy zapusk.
-set "CPA_FAKE="
-set "CPA_DUMPS="
-set "CPA_SNAP="
-set "CPA_AUTORUN="
+rem Stendovye peremennye (vse nachinayutsya s CPA_) ne dolzhny popast v rabochiy zapusk.
+for /f "tokens=1 delims==" %%v in ('set CPA_ 2^>nul') do set "%%v="
 
 "%PS%" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0app\CarPlayActivator.ps1"
 set "RC=%ERRORLEVEL%"
